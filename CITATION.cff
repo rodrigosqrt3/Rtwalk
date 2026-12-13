@@ -3,7 +3,7 @@ message: "If you use Rtwalk, please cite the package and the t-walk article of C
 title: "Rtwalk: An MCMC Sampler Using the t-Walk Algorithm"
 type: software
 version: 2.4.0
-date-released: 2026-12-01
+date-released: 2026-12-13
 license: GPL-3.0-only
 repository-code: "https://github.com/rodrigosqrt3/Rtwalk"
 repository-artifact: "https://CRAN.R-project.org/package=Rtwalk"
