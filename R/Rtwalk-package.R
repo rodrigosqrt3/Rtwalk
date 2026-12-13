@@ -5,7 +5,23 @@
 #' function is [twalk()]; see also [twalk_control()], [twalk_continue()],
 #' [twalk_step()], [summary.twalk()] and [plot.twalk()].
 #'
+#' A typical workflow: generate starting points with [twalk_init()], run
+#' [twalk()], extend the run until the diagnostics are good enough with
+#' [twalk_until()], and compare costs with [twalk_efficiency()]. The result
+#' has the usual accessors ([twalk-estimates]) and converts to `coda` and
+#' `posterior` objects ([coda-methods], [posterior-methods]). A log density
+#' written in C++ can be used with [twalk_native()].
+#'
 #' Vignettes:
+#' * `vignette("getting_started", package = "Rtwalk")`: a complete analysis,
+#'   start to finish.
+#' * `vignette("bayesian_extremes", package = "Rtwalk")`: a target with a
+#'   restricted support (peaks over threshold) and return levels.
+#' * `vignette("ecosystem", package = "Rtwalk")`: `posterior`, `bayesplot`,
+#'   `coda`, `rstan` and Bayes factors with `bridgesampling`.
+#' * `vignette("native_targets", package = "Rtwalk")`: log densities in C++.
+#' * `vignette("penalised_twalk", package = "Rtwalk")`: the penalised move for
+#'   multimodal targets.
 #' * `vignette("validation_study", package = "Rtwalk")`: correctness checks
 #'   against known targets.
 #' * `vignette("reproducing_christen_fox", package = "Rtwalk")`: the

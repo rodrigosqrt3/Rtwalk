@@ -12,8 +12,24 @@ function is \code{\link[=twalk]{twalk()}}; see also \code{\link[=twalk_control]{
 \code{\link[=twalk_step]{twalk_step()}}, \code{\link[=summary.twalk]{summary.twalk()}} and \code{\link[=plot.twalk]{plot.twalk()}}.
 }
 \details{
+A typical workflow: generate starting points with \code{\link[=twalk_init]{twalk_init()}}, run
+\code{\link[=twalk]{twalk()}}, extend the run until the diagnostics are good enough with
+\code{\link[=twalk_until]{twalk_until()}}, and compare costs with \code{\link[=twalk_efficiency]{twalk_efficiency()}}. The result
+has the usual accessors (\link{twalk-estimates}) and converts to \code{coda} and
+\code{posterior} objects (\link{coda-methods}, \link{posterior-methods}). A log density
+written in C++ can be used with \code{\link[=twalk_native]{twalk_native()}}.
+
 Vignettes:
 \itemize{
+\item \code{vignette("getting_started", package = "Rtwalk")}: a complete analysis,
+start to finish.
+\item \code{vignette("bayesian_extremes", package = "Rtwalk")}: a target with a
+restricted support (peaks over threshold) and return levels.
+\item \code{vignette("ecosystem", package = "Rtwalk")}: \code{posterior}, \code{bayesplot},
+\code{coda}, \code{rstan} and Bayes factors with \code{bridgesampling}.
+\item \code{vignette("native_targets", package = "Rtwalk")}: log densities in C++.
+\item \code{vignette("penalised_twalk", package = "Rtwalk")}: the penalised move for
+multimodal targets.
 \item \code{vignette("validation_study", package = "Rtwalk")}: correctness checks
 against known targets.
 \item \code{vignette("reproducing_christen_fox", package = "Rtwalk")}: the

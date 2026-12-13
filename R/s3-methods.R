@@ -141,6 +141,7 @@ summary.twalk <- function(object, burnin_frac = 0.2, ...) {
   structure(
     diagnostics,
     class = c("summary.twalk", "data.frame"),
+    efficiency = .efficiency_table(diagnostics, object),
     sampler = list(
       acceptance_rate = object$acceptance_rate,
       move_rate = object$move_rate,
@@ -177,12 +178,93 @@ print.summary.twalk <- function(x, ...) {
   attributes(table) <- attributes(table)[c("names", "row.names", "class")]
   print(table, row.names = FALSE)
 
+  efficiency <- attr(x, "efficiency")
+  if (!is.null(efficiency) && nrow(efficiency) > 0L) {
+    worst <- efficiency[which.min(efficiency$ESS_per_1k_evals), , drop = FALSE]
+    if (nrow(worst) == 1L) {
+      cat(sprintf(
+        "\nEfficiency (least efficient parameter, %s): %.1f effective draws per 1000 evaluations",
+        worst$Parameter, worst$ESS_per_1k_evals
+      ))
+      if (is.finite(worst$ESS_per_sec)) {
+        cat(sprintf(", %.1f per second", worst$ESS_per_sec))
+      }
+      cat(".\nSee twalk_efficiency() for every parameter.\n")
+    }
+  }
+
   rhat <- x$Rhat
   if (any(is.finite(rhat) & rhat > 1.01)) {
     cat("\nWarning: R-hat > 1.01 for some parameters; the chains may not have converged.\n")
   }
 
   invisible(x)
+}
+
+# Effective draws per unit of cost, from a diagnostics table and the run it
+# summarises. The cost counts every evaluation of the log posterior, burn-in
+# included, because that is what the user pays for.
+.efficiency_table <- function(diagnostics, object) {
+  evaluations <- object$n_evaluations
+  if (is.null(evaluations) || length(evaluations) != 1L) {
+    evaluations <- NA_real_
+  } else if (!is.null(object$n_errors)) {
+    evaluations <- evaluations + object$n_errors
+  }
+  elapsed <- object$elapsed
+  if (is.null(elapsed) || !is.finite(elapsed) || elapsed <= 0) {
+    elapsed <- NA_real_
+  }
+
+  data.frame(
+    Parameter = diagnostics$Parameter,
+    ESS_bulk = diagnostics$ESS_bulk,
+    ESS_tail = diagnostics$ESS_tail,
+    ESS_per_1k_evals = round(1000 * diagnostics$ESS_bulk / evaluations, 2),
+    ESS_per_sec = round(diagnostics$ESS_bulk / elapsed, 1),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Sampling efficiency of a t-walk run
+#'
+#' Reports how many effective draws each parameter obtained per unit of cost.
+#' The ratio of effective sample size to cost is the fair way to compare
+#' samplers (or settings of the same sampler), because a sampler that moves
+#' well but needs many evaluations of an expensive log posterior is not
+#' efficient. Two costs are used: the number of evaluations of the log
+#' posterior, which does not depend on the machine, and the running time.
+#'
+#' The effective sample size is the rank-normalized bulk ESS of
+#' [calculate_diagnostics()] computed after discarding the burn-in, whereas
+#' the cost includes every evaluation and all the running time, burn-in
+#' included. With several chains, the effective sample size is the total over
+#' chains, and the time is the wall-clock time of the call, so running chains
+#' in parallel raises the number of effective draws per second. For results
+#' extended with [twalk_continue()], the times are added.
+#'
+#' @param object An object of class `twalk`.
+#' @param burnin_frac Fraction of each chain discarded as burn-in.
+#'
+#' @return A data frame with one row per parameter and columns `ESS_bulk`,
+#'   `ESS_tail`, `ESS_per_1k_evals` (bulk ESS per 1000 evaluations of the log
+#'   posterior) and `ESS_per_sec` (bulk ESS per second, `NA` if the running
+#'   time is not known).
+#'
+#' @examples
+#' log_post <- function(x) -0.5 * sum(x^2)
+#' set.seed(1)
+#' fit <- twalk(log_post, n_iter = 5000, x0 = c(-1, 1), xp0 = c(1, -1),
+#'              show_progress = FALSE)
+#' twalk_efficiency(fit)
+#' @seealso [summary.twalk()], [calculate_diagnostics()]
+#' @export
+twalk_efficiency <- function(object, burnin_frac = 0.2) {
+  if (!inherits(object, "twalk")) {
+    stop("`object` must be a `twalk` result.", call. = FALSE)
+  }
+  chains <- .prepare_mcmc_chains(.primary_chains(object), burnin_frac)
+  .efficiency_table(.diagnostics_table(chains), object)
 }
 
 #' Plot t-walk output

@@ -18,9 +18,25 @@
 #include <cmath>
 #include <vector>
 
+#include "../inst/include/Rtwalk.h"
+
 using namespace Rcpp;
 
 namespace {
+
+// The target of a native twalk_native() function: the pointer stored in its
+// "twalk_native" attribute, checked to be a live Rtwalk target.
+Rtwalk::Target* native_target(SEXP ptr) {
+  if (TYPEOF(ptr) != EXTPTRSXP || R_ExternalPtrTag(ptr) != Rtwalk::target_tag()) {
+    stop("Not a native Rtwalk target: create one with Rtwalk::target_xptr().");
+  }
+  Rtwalk::Target* target = static_cast<Rtwalk::Target*>(R_ExternalPtrAddr(ptr));
+  if (target == NULL) {
+    stop("The native target pointer is no longer valid. External pointers "
+         "cannot be saved or sent to other R processes: create it again.");
+  }
+  return target;
+}
 
 enum Kernel { TRAVERSE = 0, WALK = 1, BLOW = 2, HOP = 3, PENALTY = 4 };
 const int N_KERNELS = 5;
@@ -49,6 +65,13 @@ struct TwalkEngine {
 
   // State of an iteration interrupted while evaluating the log posterior.
   bool pending;
+
+  // Compiled target used by the current call to `twalk_engine_run()`, or NULL
+  // when the log posterior is an ordinary R function.
+  Rtwalk::Target* native;
+
+  // Work buffers reused by every transition (no allocation per iteration).
+  std::vector<double> h, phi, u, noise, delta, new_x, new_xp, scale, z;
 };
 
 TwalkEngine* get_engine(SEXP ptr) {
@@ -116,8 +139,29 @@ void store_iteration(TwalkEngine* e) {
   }
 }
 
+double checked_native_log_posterior(TwalkEngine* e,
+                                    const std::vector<double>& h) {
+  double lp;
+  e->pending = true;
+  try {
+    lp = (*e->native)(h.data(), static_cast<int>(h.size()));
+  } catch (std::exception& ex) {
+    stop(ex.what());
+  }
+  e->pending = false;
+  e->n_evals += 1;
+
+  if (ISNAN(lp) || lp == R_PosInf) {
+    stop("`log_posterior` must return a finite value or -Inf outside the support.");
+  }
+  return lp;
+}
+
 double checked_log_posterior(TwalkEngine* e, SEXP call,
                              const std::vector<double>& h) {
+  if (e->native != NULL) {
+    return checked_native_log_posterior(e, h);
+  }
   NumericVector params(h.begin(), h.end());
   if (!e->names.isNULL()) {
     params.attr("names") = e->names;
@@ -153,9 +197,9 @@ double checked_log_posterior(TwalkEngine* e, SEXP call,
 // Common shift of the penalised move. Mirrors `penalty_shift()` in
 // R/twalk_engine.R (Medina-Aguayo & Christen, 2022, Algorithm 2).
 void penalty_shift(const std::vector<double>& x, const std::vector<double>& xp,
-                   double kappa, std::vector<double>& delta) {
+                   double kappa, std::vector<double>& delta,
+                   std::vector<double>& scale, std::vector<double>& z) {
   const std::size_t n = x.size();
-  std::vector<double> scale(n), z(n);
   int n_active = 0;
   for (std::size_t j = 0; j < n; ++j) {
     scale[j] = std::fabs(x[j] - xp[j]);
@@ -200,8 +244,10 @@ void penalty_step(TwalkEngine* e, SEXP call, bool swap) {
   const int n = e->n;
   e->proposed[PENALTY] += 1;
 
-  std::vector<double> delta(n), new_x(n), new_xp(n);
-  penalty_shift(e->x, e->xp, e->penalty_kappa, delta);
+  std::vector<double>& delta = e->delta;
+  std::vector<double>& new_x = e->new_x;
+  std::vector<double>& new_xp = e->new_xp;
+  penalty_shift(e->x, e->xp, e->penalty_kappa, delta, e->scale, e->z);
   const std::vector<double>& first = swap ? e->xp : e->x;
   const std::vector<double>& second = swap ? e->x : e->xp;
   for (int j = 0; j < n; ++j) {
@@ -274,7 +320,8 @@ void step(TwalkEngine* e, SEXP call) {
   const std::vector<double>& b = move_xp ? e->x : e->xp;
   double& lp_a = move_xp ? e->lp_xp : e->lp_x;
 
-  std::vector<double> h(n), phi(n);
+  std::vector<double>& h = e->h;
+  std::vector<double>& phi = e->phi;
   int n_phi = 0;
   double beta = 0.0;
 
@@ -286,7 +333,7 @@ void step(TwalkEngine* e, SEXP call) {
       h[j] = (phi[j] != 0.0) ? b[j] + beta * (b[j] - a[j]) : a[j];
     }
   } else if (kernel == WALK) {
-    std::vector<double> u(n);
+    std::vector<double>& u = e->u;
     for (int j = 0; j < n; ++j) u[j] = unif_rand();
     for (int j = 0; j < n; ++j) {
       phi[j] = (unif_rand() < e->p_phi) ? 1.0 : 0.0;
@@ -311,7 +358,7 @@ void step(TwalkEngine* e, SEXP call) {
     if (kernel == HOP) sigma = sigma / 3.0;
     if (sigma < DBL_EPSILON) sigma = DBL_EPSILON;
 
-    std::vector<double> noise(n);
+    std::vector<double>& noise = e->noise;
     for (int j = 0; j < n; ++j) noise[j] = norm_rand() * phi[j];
 
     for (int j = 0; j < n; ++j) {
@@ -420,6 +467,16 @@ SEXP twalk_engine_new(NumericVector x0, NumericVector xp0,
   }
   e->names = names;
   e->pending = false;
+  e->native = NULL;
+  e->h.assign(e->n, 0.0);
+  e->phi.assign(e->n, 0.0);
+  e->u.assign(e->n, 0.0);
+  e->noise.assign(e->n, 0.0);
+  e->delta.assign(e->n, 0.0);
+  e->new_x.assign(e->n, 0.0);
+  e->new_xp.assign(e->n, 0.0);
+  e->scale.assign(e->n, 0.0);
+  e->z.assign(e->n, 0.0);
 
   XPtr<TwalkEngine> ptr(e, true);
   return ptr;
@@ -433,6 +490,8 @@ int twalk_engine_run(SEXP ptr, Function log_posterior, int n_steps) {
   }
 
   Language call(log_posterior, R_NilValue);
+  SEXP native_ptr = Rf_getAttrib(log_posterior, Rf_install("twalk_native"));
+  e->native = (native_ptr == R_NilValue) ? NULL : native_target(native_ptr);
   int last = e->iter + n_steps;
   if (last > e->n_iter) last = e->n_iter;
 
@@ -445,6 +504,20 @@ int twalk_engine_run(SEXP ptr, Function log_posterior, int n_steps) {
   }
 
   return e->iter;
+}
+
+// Evaluate a native target from R (used for the starting points and by the
+// R engine, which treats a native target as an ordinary function).
+// [[Rcpp::export]]
+double twalk_native_eval(SEXP ptr, NumericVector params) {
+  Rtwalk::Target* target = native_target(ptr);
+  return (*target)(params.begin(), static_cast<int>(params.size()));
+}
+
+// [[Rcpp::export]]
+bool twalk_native_valid(SEXP ptr) {
+  return TYPEOF(ptr) == EXTPTRSXP && R_ExternalPtrTag(ptr) == Rtwalk::target_tag() &&
+    R_ExternalPtrAddr(ptr) != NULL;
 }
 
 // Complete an iteration whose log-posterior evaluation raised an error: the

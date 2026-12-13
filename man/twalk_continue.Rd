@@ -11,6 +11,7 @@ twalk_continue(
   n_cores = NULL,
   show_progress = TRUE,
   append = TRUE,
+  cluster = NULL,
   ...
 )
 }
@@ -27,6 +28,9 @@ twalk_continue(
 
 \item{append}{Logical; if \code{TRUE} (default), the new iterations are appended
 to those in \code{object}. If \code{FALSE}, only the new iterations are returned.}
+
+\item{cluster}{Optional cluster to run multi-chain results on (see
+\code{\link[=twalk]{twalk()}}).}
 
 \item{...}{Additional arguments passed to \code{log_posterior}.}
 }

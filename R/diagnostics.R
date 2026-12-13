@@ -317,7 +317,8 @@ NULL
 #'
 #' @param samples A matrix of MCMC samples (iterations x parameters), or a
 #'   list of matrices for multiple independent chains. For a list, burn-in is
-#'   discarded separately from each chain.
+#'   discarded separately from each chain. A [twalk()] result is also
+#'   accepted, in which case its chains are used.
 #' @param burnin_frac Fraction of samples to discard as burn-in.
 #' @param param_names Optional character vector of parameter names. By
 #'   default, the column names of `samples` are used, if any.
@@ -349,6 +350,9 @@ NULL
 #' @export
 
 calculate_diagnostics <- function(samples, burnin_frac = 0.2, param_names = NULL, title = "") {
+  if (inherits(samples, "twalk")) {
+    samples <- .primary_chains(samples)
+  }
   post_burnin_chains <- .prepare_mcmc_chains(samples, burnin_frac)
   results_table <- .diagnostics_table(post_burnin_chains, param_names)
 

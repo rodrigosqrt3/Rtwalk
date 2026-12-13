@@ -9,6 +9,14 @@ twalk_engine_run <- function(ptr, log_posterior, n_steps) {
     .Call(`_Rtwalk_twalk_engine_run`, ptr, log_posterior, n_steps)
 }
 
+twalk_native_eval <- function(ptr, params) {
+    .Call(`_Rtwalk_twalk_native_eval`, ptr, params)
+}
+
+twalk_native_valid <- function(ptr) {
+    .Call(`_Rtwalk_twalk_native_valid`, ptr)
+}
+
 twalk_engine_reject_pending <- function(ptr) {
     .Call(`_Rtwalk_twalk_engine_reject_pending`, ptr)
 }

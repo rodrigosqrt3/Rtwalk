@@ -1,3 +1,5 @@
+skip_if_not_installed("coda")
+
 test_that("single-chain results convert to coda mcmc objects", {
   log_post <- function(x) -0.5 * sum(x^2)
 

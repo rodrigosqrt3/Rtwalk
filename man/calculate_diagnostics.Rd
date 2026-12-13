@@ -14,7 +14,8 @@ calculate_diagnostics(
 \arguments{
 \item{samples}{A matrix of MCMC samples (iterations x parameters), or a
 list of matrices for multiple independent chains. For a list, burn-in is
-discarded separately from each chain.}
+discarded separately from each chain. A \code{\link[=twalk]{twalk()}} result is also
+accepted, in which case its chains are used.}
 
 \item{burnin_frac}{Fraction of samples to discard as burn-in.}
 

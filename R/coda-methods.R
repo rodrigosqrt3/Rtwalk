@@ -19,12 +19,18 @@
 #'   a `coda::mcmc.list` object.
 #'
 #' @examples
-#' log_post <- function(x) -0.5 * sum(x^2)
-#' set.seed(1)
-#' fit <- twalk(log_post, n_iter = 2000, x0 = c(-1, 1), xp0 = c(1, -1),
-#'              show_progress = FALSE)
-#' chain <- coda::as.mcmc(fit, burnin_frac = 0.2)
-#' coda::effectiveSize(chain)
+#' if (requireNamespace("coda", quietly = TRUE)) {
+#'   log_post <- function(x) -0.5 * sum(x^2)
+#'   set.seed(1)
+#'   fit <- twalk(log_post, n_iter = 2000, x0 = c(-1, 1), xp0 = c(1, -1),
+#'                show_progress = FALSE)
+#'   chain <- coda::as.mcmc(fit, burnin_frac = 0.2)
+#'   coda::effectiveSize(chain)
+#' }
+#'
+#' @section Dependencies:
+#' The `coda` package is only needed to use these conversions (it is a
+#' suggested package); the methods are registered when `coda` is loaded.
 #'
 #' @name coda-methods
 NULL
@@ -47,9 +53,7 @@ NULL
 }
 
 #' @rdname coda-methods
-#' @method as.mcmc twalk
-#' @importFrom coda as.mcmc
-#' @export
+#' @exportS3Method coda::as.mcmc
 as.mcmc.twalk <- function(x, burnin_frac = 0, companion = FALSE, ...) {
   chains <- .twalk_chains(x, companion = companion)
 
@@ -65,9 +69,7 @@ as.mcmc.twalk <- function(x, burnin_frac = 0, companion = FALSE, ...) {
 }
 
 #' @rdname coda-methods
-#' @method as.mcmc.list twalk
-#' @importFrom coda as.mcmc.list
-#' @export
+#' @exportS3Method coda::as.mcmc.list
 as.mcmc.list.twalk <- function(x, burnin_frac = 0, companion = FALSE, ...) {
   chains <- .twalk_chains(x, companion = companion)
   prepared_chains <- .prepare_mcmc_chains(chains, burnin_frac)

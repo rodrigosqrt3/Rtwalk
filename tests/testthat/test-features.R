@@ -53,7 +53,9 @@ test_that("the companion trajectory can be dropped to save memory", {
   expect_null(result$companion_samples)
   expect_null(result$companion_log_posterior)
   expect_equal(nrow(result$samples), 50)
-  expect_error(coda::as.mcmc(result, companion = TRUE))
+  if (requireNamespace("coda", quietly = TRUE)) {
+    expect_error(coda::as.mcmc(result, companion = TRUE))
+  }
 })
 
 test_that("twalk_continue extends the same Markov chain", {

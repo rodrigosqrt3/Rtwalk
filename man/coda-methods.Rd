@@ -35,12 +35,20 @@ the standard MCMC classes supplied by the \code{coda} package.
 \code{as.mcmc.list()} so that chain boundaries remain available to convergence
 diagnostics.
 }
+\section{Dependencies}{
+
+The \code{coda} package is only needed to use these conversions (it is a
+suggested package); the methods are registered when \code{coda} is loaded.
+}
+
 \examples{
-log_post <- function(x) -0.5 * sum(x^2)
-set.seed(1)
-fit <- twalk(log_post, n_iter = 2000, x0 = c(-1, 1), xp0 = c(1, -1),
-             show_progress = FALSE)
-chain <- coda::as.mcmc(fit, burnin_frac = 0.2)
-coda::effectiveSize(chain)
+if (requireNamespace("coda", quietly = TRUE)) {
+  log_post <- function(x) -0.5 * sum(x^2)
+  set.seed(1)
+  fit <- twalk(log_post, n_iter = 2000, x0 = c(-1, 1), xp0 = c(1, -1),
+               show_progress = FALSE)
+  chain <- coda::as.mcmc(fit, burnin_frac = 0.2)
+  coda::effectiveSize(chain)
+}
 
 }

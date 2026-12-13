@@ -1,0 +1,35 @@
+bibentry(
+  "Manual",
+  title = "Rtwalk: An MCMC Sampler Using the t-Walk Algorithm",
+  author = person("Rodrigo Fonseca", "Villa", comment = c(ORCID = "0009-0005-2938-2270")),
+  year = format(Sys.Date(), "%Y"),
+  note = paste("R package version", meta$Version),
+  url = "https://CRAN.R-project.org/package=Rtwalk",
+  textVersion = paste0(
+    "Villa, R. F. (", format(Sys.Date(), "%Y"), "). Rtwalk: An MCMC Sampler ",
+    "Using the t-Walk Algorithm. R package version ", meta$Version,
+    ". https://CRAN.R-project.org/package=Rtwalk"
+  ),
+  header = "To cite the Rtwalk package in publications, please use:"
+)
+
+bibentry(
+  "Article",
+  title = "A General Purpose Sampling Algorithm for Continuous Distributions (the t-walk)",
+  author = c(
+    person("J. Andr\u00e9s", "Christen"),
+    person("Colin", "Fox")
+  ),
+  journal = "Bayesian Analysis",
+  year = "2010",
+  volume = "5",
+  number = "2",
+  pages = "263--282",
+  doi = "10.1214/10-BA603",
+  textVersion = paste0(
+    "Christen, J. A. and Fox, C. (2010). A General Purpose Sampling Algorithm ",
+    "for Continuous Distributions (the t-walk). Bayesian Analysis, 5(2), ",
+    "263-282. doi:10.1214/10-BA603"
+  ),
+  header = "Please also cite the t-walk algorithm, which Rtwalk implements:"
+)
