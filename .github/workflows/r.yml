@@ -59,13 +59,16 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"hard"'
-          # Tools needed to run the check itself (tests and vignettes); the
-          # optional packages that Rtwalk uses (coda, posterior, ...) stay out.
-          extra-packages: any::rcmdcheck, any::testthat, any::knitr, any::rmarkdown
+          # Tools needed to run the check and the tests; the optional packages
+          # that Rtwalk uses (coda, posterior, ...) stay out.
+          extra-packages: any::rcmdcheck, any::testthat
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: 'c("--no-manual", "--as-cran")'
+          # Vignettes are built by the other jobs; with only the declared
+          # dependencies visible, rmarkdown could not be found to rebuild them.
+          args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
+          build_args: 'c("--no-build-vignettes")'
           error-on: '"warning"'
 
   test-coverage:
