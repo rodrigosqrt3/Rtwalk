@@ -59,8 +59,9 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"hard"'
-          extra-packages: any::rcmdcheck, any::testthat
-          needs: check
+          # Tools needed to run the check itself (tests and vignettes); the
+          # optional packages that Rtwalk uses (coda, posterior, ...) stay out.
+          extra-packages: any::rcmdcheck, any::testthat, any::knitr, any::rmarkdown
 
       - uses: r-lib/actions/check-r-package@v2
         with:
