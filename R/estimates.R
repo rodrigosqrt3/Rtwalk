@@ -38,9 +38,24 @@
 NULL
 
 .twalk_draws_list <- function(x, burnin_frac) {
-  chains <- .prepare_mcmc_chains(.primary_chains(x), burnin_frac)
+  if (!is.numeric(burnin_frac) || length(burnin_frac) != 1L ||
+      is.na(burnin_frac) || burnin_frac < 0 || burnin_frac >= 1) {
+    stop("`burnin_frac` must be a number in [0, 1).", call. = FALSE)
+  }
+  chains <- lapply(.primary_chains(x), function(chain) {
+    chain <- as.matrix(chain)
+    if (nrow(chain) == 0L) {
+      stop("A chain has no stored draws.", call. = FALSE)
+    }
+    keep <- seq.int(floor(burnin_frac * nrow(chain)) + 1L, nrow(chain))
+    chain[keep, , drop = FALSE]
+  })
+  # The same rule as in summary(): unnamed or partly named parameters are
+  # called theta1, theta2, ...
   names_ <- colnames(chains[[1L]])
-  if (is.null(names_)) names_ <- paste0("theta", seq_len(ncol(chains[[1L]])))
+  if (is.null(names_) || anyNA(names_) || any(names_ == "")) {
+    names_ <- paste0("theta", seq_len(ncol(chains[[1L]])))
+  }
   lapply(chains, function(chain) {
     colnames(chain) <- names_
     chain

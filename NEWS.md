@@ -43,6 +43,18 @@ unchanged: the same seed gives the same draws as in 2.3.0.
   `twalk_until()` now starts its workers once for the whole run instead of
   once per block. The chains are unchanged.
 
+## Bug fixes
+
+* `twalk_continue()` with `thin > 1` now keeps the thinning grid of one long
+  run. Before, each continuation restarted the count, so when the number of
+  iterations of a block was not a multiple of `thin` the stored draws were
+  spaced irregularly at the junction. The chain itself was never affected,
+  only which iterations were stored. Results of a fresh `twalk()` call are
+  unchanged.
+* `as.matrix()`, `as.data.frame()` and `as.array()` accept a chain with a
+  single stored draw, and name partly named parameters `theta1`, `theta2`, ...
+  as `summary()` does.
+
 ## Dependencies
 
 * `coda` moved from Imports to Suggests: it is only needed for

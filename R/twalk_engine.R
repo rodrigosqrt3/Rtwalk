@@ -284,10 +284,10 @@ penalty_shift <- function(x, xp, kappa = 3) {
 # interval [1 - penalty_prob, 1).
 .engine_r_new <- function(x0, xp0, lp_x0, lp_xp0, n_iter, thin, p_phi,
                           aw, at, cum_probs, store_companion, names,
-                          penalty_prob = 0, penalty_kappa = 3) {
+                          penalty_prob = 0, penalty_kappa = 3, offset = 0L) {
   state <- new.env(parent = emptyenv())
   n_dim <- length(x0)
-  n_store <- n_iter %/% thin
+  n_store <- (offset + n_iter) %/% thin
 
   state$x <- as.numeric(x0)
   state$xp <- as.numeric(xp0)
@@ -308,10 +308,11 @@ penalty_shift <- function(x, xp, kappa = 3) {
 
   store_iteration <- function() {
     state$iter <- state$iter + 1L
-    if (state$iter %% thin != 0L) {
+    total <- offset + state$iter
+    if (total %% thin != 0L) {
       return(invisible(NULL))
     }
-    row <- state$iter %/% thin
+    row <- total %/% thin
     state$out_x[row, ] <- state$x
     state$out_lp_x[row] <- state$lp_x
     if (store_companion) {
@@ -453,7 +454,7 @@ penalty_shift <- function(x, xp, kappa = 3) {
     pending = function() state$pending,
     iter = function() state$iter,
     result = function() {
-      n_done <- state$iter %/% thin
+      n_done <- (offset + state$iter) %/% thin
       keep <- seq_len(n_done)
       list(
         samples = state$out_x[keep, , drop = FALSE],
@@ -476,12 +477,12 @@ penalty_shift <- function(x, xp, kappa = 3) {
 
 .engine_cpp_new <- function(x0, xp0, lp_x0, lp_xp0, n_iter, thin, p_phi,
                             aw, at, cum_probs, store_companion, names,
-                            penalty_prob = 0, penalty_kappa = 3) {
+                            penalty_prob = 0, penalty_kappa = 3, offset = 0L) {
   ptr <- twalk_engine_new(
     as.numeric(x0), as.numeric(xp0), lp_x0, lp_xp0,
     as.integer(n_iter), as.integer(thin), p_phi, aw, at,
     as.numeric(cum_probs), store_companion, names,
-    as.numeric(penalty_prob), as.numeric(penalty_kappa)
+    as.numeric(penalty_prob), as.numeric(penalty_kappa), as.integer(offset)
   )
 
   list(

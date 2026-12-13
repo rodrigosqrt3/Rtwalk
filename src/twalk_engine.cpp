@@ -45,6 +45,7 @@ struct TwalkEngine {
   int n;
   int n_iter;
   int thin;
+  int offset;  // iterations already run before this call, modulo 	hin: keeps the thinning grid of a continued chain
   int n_store;
   int iter;
   int n_evals;
@@ -121,11 +122,12 @@ double neg_log_density(const std::vector<double>& h,
 
 void store_iteration(TwalkEngine* e) {
   e->iter += 1;
-  if (e->iter % e->thin != 0) {
+  const int total = e->offset + e->iter;
+  if (total % e->thin != 0) {
     return;
   }
 
-  int row = e->iter / e->thin - 1;
+  int row = total / e->thin - 1;
   for (int j = 0; j < e->n; ++j) {
     e->out_x(row, j) = e->x[j];
   }
@@ -146,7 +148,7 @@ double checked_native_log_posterior(TwalkEngine* e,
   try {
     lp = (*e->native)(h.data(), static_cast<int>(h.size()));
   } catch (std::exception& ex) {
-    stop(ex.what());
+    stop("%s", ex.what());
   }
   e->pending = false;
   e->n_evals += 1;
@@ -433,12 +435,14 @@ SEXP twalk_engine_new(NumericVector x0, NumericVector xp0,
                       int n_iter, int thin, double p_phi,
                       double aw, double at, NumericVector cum_probs,
                       bool store_companion, SEXP names,
-                      double penalty_prob, double penalty_kappa) {
+                      double penalty_prob, double penalty_kappa,
+                      int offset = 0) {
   TwalkEngine* e = new TwalkEngine();
   e->n = x0.size();
   e->n_iter = n_iter;
   e->thin = thin;
-  e->n_store = n_iter / thin;
+  e->offset = offset;
+  e->n_store = (offset + n_iter) / thin;
   e->iter = 0;
   e->n_evals = 0;
   e->x.assign(x0.begin(), x0.end());
@@ -551,7 +555,7 @@ int twalk_engine_iter(SEXP ptr) {
 // [[Rcpp::export]]
 List twalk_engine_result(SEXP ptr) {
   TwalkEngine* e = get_engine(ptr);
-  int n_done = e->iter / e->thin;
+  int n_done = (e->offset + e->iter) / e->thin;
 
   NumericMatrix samples = e->out_x;
   NumericVector lp = e->out_lp_x;

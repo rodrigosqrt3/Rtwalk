@@ -14,8 +14,8 @@ twalk(
   show_progress = TRUE,
   thin = 1,
   control = twalk_control(),
-  cluster = NULL,
-  ...
+  ...,
+  cluster = NULL
 )
 }
 \arguments{
@@ -58,13 +58,17 @@ All iterations are still run.}
 \item{control}{A list of algorithm constants created by \code{\link[=twalk_control]{twalk_control()}}.
 The defaults are those recommended by Christen & Fox (2010).}
 
+\item{...}{Additional arguments to be passed to the \code{log_posterior} function.}
+
 \item{cluster}{Optional cluster created by \code{\link[parallel:makeCluster]{parallel::makeCluster()}}. If
 supplied, the chains run on it (and \code{n_cores} is ignored), and it is left
 open, so that a session that calls the sampler repeatedly pays the cost of
 starting the workers only once. Remember to close it with
-\code{\link[parallel:stopCluster]{parallel::stopCluster()}}.}
-
-\item{...}{Additional arguments to be passed to the \code{log_posterior} function.}
+\code{\link[parallel:stopCluster]{parallel::stopCluster()}}. It is used only when there is more than one
+chain (a single chain always runs in this session), and it must be named
+in full, since it comes after \code{...}. The objects that the workers need to
+evaluate \code{log_posterior} are sent for the run and removed afterwards, so
+they do not overwrite what you keep in the workers' global environment.}
 }
 \value{
 An object of class \code{twalk}, a list containing:

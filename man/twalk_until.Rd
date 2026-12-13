@@ -43,7 +43,8 @@ diagnostics are computed.}
 \item{n_cores}{Number of cores for multi-chain runs (see \code{\link[=twalk]{twalk()}}). The
 worker processes are started once and reused for every block.}
 
-\item{cluster}{Optional cluster to run the chains on (see \code{\link[=twalk]{twalk()}}).}
+\item{cluster}{Optional cluster to run the chains on (see \code{\link[=twalk]{twalk()}}); it
+is used only when there is more than one chain.}
 
 \item{show_progress}{Logical; whether to report the diagnostics after each
 block.}

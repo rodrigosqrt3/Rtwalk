@@ -37,7 +37,8 @@
 #'   diagnostics are computed.
 #' @param n_cores Number of cores for multi-chain runs (see [twalk()]). The
 #'   worker processes are started once and reused for every block.
-#' @param cluster Optional cluster to run the chains on (see [twalk()]).
+#' @param cluster Optional cluster to run the chains on (see [twalk()]); it
+#'   is used only when there is more than one chain.
 #' @param show_progress Logical; whether to report the diagnostics after each
 #'   block.
 #'
@@ -93,6 +94,9 @@ twalk_until <- function(object, log_posterior, ..., ess = 1000, rhat = 1.01,
       is.na(show_progress)) {
     stop("`show_progress` must be TRUE or FALSE.", call. = FALSE)
   }
+  if (!is_number(burnin_frac) || burnin_frac < 0 || burnin_frac >= 1) {
+    stop("`burnin_frac` must be a number in [0, 1).", call. = FALSE)
+  }
 
   thin <- if (is.null(object$thin)) 1L else as.integer(object$thin)
   fit <- object
@@ -125,11 +129,16 @@ twalk_until <- function(object, log_posterior, ..., ess = 1000, rhat = 1.01,
   }
 
   repeat {
-    status <- tryCatch(check(fit), error = function(e) NULL)
-    if (is.null(status)) {
-      # Too few draws for the diagnostics.
-      status <- list(reached = FALSE, min_ess_bulk = NA_real_,
-                     min_ess_tail = NA_real_, max_rhat = NA_real_)
+    # The diagnostics need a few draws in every chain; before that the
+    # targets are simply not reached. Any other problem is not hidden.
+    enough <- all(vapply(.primary_chains(fit), function(chain) {
+      nrow(chain) - floor(burnin_frac * nrow(chain)) >= 4L
+    }, logical(1)))
+    status <- if (enough) {
+      check(fit)
+    } else {
+      list(reached = FALSE, min_ess_bulk = NA_real_,
+           min_ess_tail = NA_real_, max_rhat = NA_real_)
     }
     if (show_progress) {
       message(sprintf(
