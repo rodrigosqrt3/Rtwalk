@@ -1,11 +1,3 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-#
-# See https://github.com/r-lib/actions/tree/master/examples#readme for
-# additional example workflows available for the R community.
-
 name: R-CMD-check
 
 on:
@@ -20,17 +12,23 @@ permissions:
 jobs:
   R-CMD-check:
     runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} (R ${{ matrix.r }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         r: [release, oldrel, oldrel-1]
+        include:
+          - {os: ubuntu-latest, r: devel}
+    env:
+      R_KEEP_PKG_SOURCE: yes
     steps:
       - uses: actions/checkout@v4
 
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.r }}
+          use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -41,6 +39,34 @@ jobs:
         with:
           upload-results: true
 
+  # Only the packages declared in Depends, Imports and LinkingTo are available
+  # to the package code: optional packages (coda, posterior, mvtnorm, ...)
+  # must never be required unconditionally.
+  no-suggests:
+    runs-on: ubuntu-latest
+    name: without optional packages
+    env:
+      _R_CHECK_DEPENDS_ONLY_: true
+      _R_CHECK_FORCE_SUGGESTS_: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+          extra-packages: any::rcmdcheck, any::testthat
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual", "--as-cran")'
+          error-on: '"warning"'
+
   test-coverage:
     runs-on: ubuntu-latest
     steps:
@@ -49,6 +75,7 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
+          use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -65,10 +92,11 @@ jobs:
               "package"
             )
           )
+          print(cov)
           covr::to_cobertura(cov)
         shell: Rscript {0}
 
       - uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: true
+          fail_ci_if_error: false

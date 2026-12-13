@@ -1,0 +1,16 @@
+/doc/
+/Meta/
+.Rproj.user/
+.RData
+.Rhistory
+Rplots.pdf
+document.pdf
+/.claude/
+/research/
+src/*.o
+src/*.so
+src/*.dll
+src/*.gc*
+vignettes/cache/
+tests/testthat/_problems/
+tests/testthat/testthat-problems.rds
