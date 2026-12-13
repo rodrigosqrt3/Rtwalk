@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use Rtwalk, please cite the package and the t-walk article of Christen and Fox (2010)."
+title: "Rtwalk: An MCMC Sampler Using the t-Walk Algorithm"
+type: software
+version: 2.4.0
+date-released: 2026-12-01
+license: GPL-3.0-only
+repository-code: "https://github.com/rodrigosqrt3/Rtwalk"
+repository-artifact: "https://CRAN.R-project.org/package=Rtwalk"
+url: "https://github.com/rodrigosqrt3/Rtwalk"
+authors:
+  - family-names: Villa
+    given-names: Rodrigo Fonseca
+    orcid: "https://orcid.org/0009-0005-2938-2270"
+preferred-citation:
+  type: software
+  title: "Rtwalk: An MCMC Sampler Using the t-Walk Algorithm"
+  authors:
+    - family-names: Villa
+      given-names: Rodrigo Fonseca
+      orcid: "https://orcid.org/0009-0005-2938-2270"
+  url: "https://CRAN.R-project.org/package=Rtwalk"
+references:
+  - type: article
+    title: "A General Purpose Sampling Algorithm for Continuous Distributions (the t-walk)"
+    authors:
+      - family-names: Christen
+        given-names: J. Andrés
+      - family-names: Fox
+        given-names: Colin
+    journal: "Bayesian Analysis"
+    year: 2010
+    volume: 5
+    issue: 2
+    start: 263
+    end: 282
+    doi: "10.1214/10-BA603"

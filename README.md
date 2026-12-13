@@ -13,13 +13,18 @@ Highlights:
 * **Faithful to the paper.** The default settings are those of Christen & Fox
   (2010). A pure-R reference implementation follows the paper line by line,
   and the compiled C++ engine is tested to reproduce it draw by draw.
-* **Fast.** The overhead per iteration is about 2 microseconds, so the cost of
-  sampling is dominated by your log posterior.
+* **Fast.** The overhead per iteration is about 1 microsecond, so the cost of
+  sampling is dominated by your log posterior. If that is the bottleneck,
+  write it in C++ and use `twalk_native()`: a log posterior with a loop over
+  the data ran 20 times faster in our tests.
 * **Modern diagnostics.** Rank-normalized R-hat and bulk/tail effective sample
   sizes (Vehtari et al., 2021), integrated autocorrelation times and Monte
   Carlo standard errors, plus conversion to `coda` and `posterior` objects.
-* **Practical tools.** Reproducible parallel chains with dispersed starting
-  points, thinning, continuation of runs (`twalk_continue()`), single
+* **Practical tools.** Reproducible parallel chains, dispersed starting
+  points (`twalk_init()`), running until the diagnostics are good enough
+  (`twalk_until()`), efficiency per evaluation (`twalk_efficiency()`),
+  standard accessors (`as.matrix()`, `coef()`, `confint()`), thinning,
+  continuation of runs (`twalk_continue()`), single
   transitions for Gibbs hybrids (`twalk_step()`), constrained supports and
   named parameters.
 * **Also outside R.** [twalk-cpp](https://github.com/rodrigosqrt3/twalk-cpp)
@@ -100,7 +105,7 @@ Here, `acceptance_rate` is the Metropolis--Hastings acceptance rate,
 `no_move_rate` counts accepted identity proposals from the original t-walk
 transition kernel.
 
-Proposal behavior can also be inspected separately for each t-walk kernel:
+Proposal behaviour can also be inspected separately for each t-walk kernel:
 
 ```r
 result$kernel_statistics
@@ -149,12 +154,36 @@ light <- twalk(log_posterior_bimodal, n_iter = 1e6, x0 = -3, xp0 = 3,
                thin = 10, control = twalk_control(store_companion = FALSE))
 ```
 
+Starting points, stopping rule and efficiency are covered by three helpers:
+
+```r
+# Valid, dispersed starting points around a rough guess
+init <- twalk_init(log_posterior_bimodal, center = 0, scale = 4, n_chains = 4)
+fit <- twalk(log_posterior_bimodal, n_iter = 2000,
+             x0 = init$x0, xp0 = init$xp0, n_chains = 4)
+
+# Keep going until ESS >= 1000 and R-hat < 1.01 (or the budget runs out)
+fit <- twalk_until(fit, log_posterior_bimodal, ess = 1000, max_iter = 1e6)
+
+# Effective draws per 1000 evaluations and per second
+twalk_efficiency(fit)
+```
+
 The constants of the algorithm are available through `twalk_control()`; their
 defaults are those recommended by Christen & Fox (2010) and rarely need to be
 changed.
 
 ## Vignettes
 
+* `vignette("getting_started", package = "Rtwalk")`: a complete analysis,
+  start to finish.
+* `vignette("bayesian_extremes", package = "Rtwalk")`: a target with a
+  restricted support (peaks over threshold) and return levels.
+* `vignette("ecosystem", package = "Rtwalk")`: `posterior`, `bayesplot`,
+  `coda`, `rstan` and Bayes factors with `bridgesampling`.
+* `vignette("native_targets", package = "Rtwalk")`: log densities in C++.
+* `vignette("penalised_twalk", package = "Rtwalk")`: the penalised move for
+  multimodal targets.
 * `vignette("validation_study", package = "Rtwalk")`: the workflow of the
   package on targets with known answers.
 * `vignette("reproducing_christen_fox", package = "Rtwalk")`: the experiments
@@ -178,7 +207,9 @@ The conversion preserves chain boundaries for parallel output. Set
 
 ## Citation
 
-This package is an implementation of the algorithm described in the following paper. If you use `Rtwalk` in your research, please cite the original work:
+If you use `Rtwalk` in your research, please cite the package and the paper that introduced the algorithm. `citation("Rtwalk")` prints both, with BibTeX entries:
+
+> Villa, R. F. Rtwalk: An MCMC Sampler Using the t-Walk Algorithm. R package. <https://CRAN.R-project.org/package=Rtwalk>
 
 > Christen, J. A., & Fox, C. (2010). A general purpose sampling algorithm for continuous distributions (the t-walk). *Bayesian Analysis*, 5(2), 263-282. [doi:10.1214/10-BA603](https://doi.org/10.1214/10-BA603)
 

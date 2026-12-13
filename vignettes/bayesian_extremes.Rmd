@@ -1,0 +1,196 @@
+---
+title: "A target with a restricted support: peaks over threshold"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{A target with a restricted support: peaks over threshold}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4,
+  out.width = "100%"
+)
+```
+
+Many statistical models have a likelihood that is only defined on part of the
+parameter space. The generalised Pareto distribution (GPD), used to model the
+excesses over a high threshold in extreme value analysis, is a standard
+example: its support depends on its own parameters, so a sampler that proposes
+a point outside the support must be told to reject it. This vignette fits the
+GPD with the t-walk, shows how to return `-Inf` outside the support, and uses
+the posterior to answer the question that motivates the analysis: how large
+will the rare events be?
+
+```{r setup}
+library(Rtwalk)
+```
+
+## The model
+
+If $Y$ is the excess of an observation over a high threshold, the GPD has
+distribution function
+
+$$
+F(y) = 1 - \left(1 + \xi \frac{y}{\sigma}\right)^{-1/\xi}, \qquad y > 0,
+$$
+
+with scale $\sigma > 0$ and shape $\xi$, and the density is positive only where
+$1 + \xi y / \sigma > 0$. For $\xi < 0$ the distribution has a finite upper
+endpoint at $-\sigma/\xi$; for $\xi > 0$ the tail is heavy. For $\xi = 0$ the
+distribution is exponential.
+
+We simulate 250 excesses from a GPD with $\sigma = 2$ and $\xi = 0.25$, so we
+know the right answer:
+
+```{r data}
+set.seed(2027)
+rgpd <- function(n, sigma, xi) sigma * (runif(n)^(-xi) - 1) / xi
+y <- rgpd(250, sigma = 2, xi = 0.25)
+summary(y)
+```
+
+## The log posterior
+
+We parameterise by $(\log \sigma, \xi)$, which removes the constraint
+$\sigma > 0$, and use weakly informative priors: $\log \sigma \sim N(0, 10^2)$
+and $\xi \sim N(0, 0.5^2)$. The constraint $1 + \xi y_i / \sigma > 0$ for every
+observation cannot be removed by a transformation, so the function returns
+`-Inf` when it is violated. The t-walk rejects such a proposal and carries on.
+
+```{r logpost}
+log_posterior <- function(theta, y) {
+  sigma <- exp(theta[["log_sigma"]])
+  xi <- theta[["xi"]]
+  z <- y / sigma
+  if (abs(xi) < 1e-8) {
+    loglik <- -length(y) * log(sigma) - sum(z)
+  } else {
+    u <- 1 + xi * z
+    if (any(u <= 0)) return(-Inf)
+    loglik <- -length(y) * log(sigma) - (1 / xi + 1) * sum(log(u))
+  }
+  loglik - 0.5 * theta[["log_sigma"]]^2 / 100 - 0.5 * xi^2 / 0.25
+}
+```
+
+Names in the starting points become the names of the parameters, so the
+function can refer to `theta[["xi"]]` and the output is labelled in the same
+way. `twalk_init()` finds valid, dispersed starting points, here around the
+maximum likelihood estimate, which is also what we compare the posterior with
+later.
+
+```{r mle}
+nll <- function(p) -log_posterior(c(log_sigma = p[1], xi = p[2]), y)
+mle <- optim(c(0, 0.1), nll)$par
+c(sigma = exp(mle[1]), xi = mle[2])
+```
+
+## Sampling
+
+```{r run}
+init <- twalk_init(log_posterior, center = c(log_sigma = mle[[1]], xi = mle[[2]]),
+                   scale = 0.3, n_chains = 4, y = y)
+
+set.seed(1)
+fit <- twalk(log_posterior, n_iter = 20000, x0 = init$x0, xp0 = init$xp0,
+             n_chains = 4, n_cores = 1, show_progress = FALSE, y = y)
+summary(fit)
+```
+
+The rank-normalised R-hat is close to 1 and the effective sample sizes are
+large enough for the posterior summaries. The sampler needed no tuning for the
+constraint: it adapts the scale of its moves to the distance between its two
+points, and the acceptance rates of the four kernels, in the table above, are
+in the usual range.
+
+```{r plot}
+plot(fit)
+```
+
+## The posterior of the shape
+
+The shape $\xi$ is the parameter that matters most in practice, because it
+decides whether the tail is heavy. Its posterior is concentrated on positive
+values here, in agreement with the data (the true value is 0.25), but it is
+wide: with 250 excesses the data say a tail is heavy without pinning down
+how heavy.
+
+```{r shape, fig.height = 4}
+draws <- as.matrix(fit, burnin_frac = 0.2)
+hist(draws[, "xi"], breaks = 50, freq = FALSE, main = "",
+     xlab = expression(xi), col = "grey85", border = "white")
+abline(v = 0.25, lwd = 2)
+abline(v = mle[[2]], lwd = 2, lty = 2)
+legend("topright", c("true value", "maximum likelihood"), lwd = 2,
+       lty = c(1, 2), bty = "n")
+quantile(draws[, "xi"], c(0.025, 0.5, 0.975))
+```
+
+## Return levels
+
+The $m$-observation return level is the value exceeded on average once every
+$m$ observations. For the excesses over the threshold it is
+
+$$
+z_m = \frac{\sigma}{\xi}\left\{ m^{\xi} - 1 \right\}
+$$
+
+(for $m$ observations, if the threshold is exceeded by every observation; with
+a rate of exceedance $\zeta$ replace $m$ by $m\zeta$). A great advantage of
+having draws is that this quantity, which is a nonlinear function of both
+parameters, has a posterior obtained by applying the formula to each draw. No
+delta method is needed, and the skewness is kept:
+
+```{r return}
+sigma <- exp(draws[, "log_sigma"])
+xi <- draws[, "xi"]
+z1000 <- sigma / xi * (1000^xi - 1)
+
+true_z <- 2 / 0.25 * (1000^0.25 - 1)
+c(true = true_z,
+  posterior_median = median(z1000),
+  quantile(z1000, c(0.05, 0.95)))
+```
+
+The interval is much wider above the median than below it, as it should be:
+the data do not exclude a heavier tail, and a heavier tail makes the rarest
+events larger without bound. An interval that is symmetric around the maximum
+likelihood estimate, as a normal approximation gives, would not show this
+asymmetry.
+
+```{r return-plot}
+hist(log10(z1000), breaks = 60, freq = FALSE, main = "",
+     xlab = "log10 of the 1000-observation return level",
+     col = "grey85", border = "white")
+abline(v = log10(true_z), lwd = 2)
+```
+
+## Notes on practice
+
+* **Support.** Return `-Inf` outside the support, never `NA` or an error
+  message: `NA` and `+Inf` are reported as mistakes, while `-Inf` is the
+  ordinary way to say "impossible". If an error is raised, the proposal is
+  rejected too but the number of errors is reported, so a bug does not pass
+  unnoticed.
+* **Starting points.** The two points of each chain must be inside the support.
+  `twalk_init()` guarantees it, and it reports it if no valid point is found.
+* **Reparameterisation.** Writing $\sigma = e^{\log\sigma}$ is not required by
+  the t-walk, which only ever evaluates the function, but it removes a
+  constraint and usually keeps the posterior closer to symmetric.
+* **Convergence.** For a final analysis, `twalk_until()` extends the run until
+  the effective sample size reaches a target such as 1000, instead of guessing
+  the number of iterations.
+
+## References
+
+Coles, S. (2001). *An Introduction to Statistical Modeling of Extreme Values*.
+Springer.
+
+Christen, J. A. and Fox, C. (2010). A general purpose sampling algorithm for
+continuous distributions (the t-walk). *Bayesian Analysis*, 5(2), 263--282.
+<doi:10.1214/10-BA603>

@@ -1,0 +1,191 @@
+---
+title: "Compiled targets: a faster log posterior"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Compiled targets: a faster log posterior}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+
+> This vignette is precomputed: its code, which compiles C++, is run when the
+> package is developed, not when it is installed. The full source is in
+> `vignettes/native_targets.Rmd.orig`. The timings are from one machine and
+> only show orders of magnitude.
+
+
+``` r
+library(Rtwalk)
+```
+
+The t-walk itself is compiled, but by default every iteration calls your log
+posterior, an R function. That call has a cost of its own (a few microseconds)
+and, more importantly, R code that cannot be vectorised, such as a recursion
+over time, can be slow. If the log posterior is the bottleneck you can write it
+in C++ and hand the sampler a pointer to it: the chain is then evaluated
+without ever returning to R.
+
+## An example: an AR(1) time series
+
+The parameters are the autoregressive coefficient $\phi$, the log of the
+innovation standard deviation, and the mean $\mu$. The exact likelihood is a
+recursion over the series, which is a loop in R.
+
+
+``` r
+set.seed(3)
+n_obs <- 300
+y <- as.numeric(arima.sim(list(ar = 0.7), n_obs)) * 1.5 + 2
+
+log_post_r <- function(p) {
+  phi <- p[1]; sigma <- exp(p[2]); mu <- p[3]
+  if (abs(phi) >= 1) return(-Inf)
+  ll <- -0.5 * log(2 * pi * sigma^2 / (1 - phi^2)) -
+    0.5 * (1 - phi^2) * (y[1] - mu)^2 / sigma^2
+  for (t in 2:n_obs) {
+    r <- y[t] - mu - phi * (y[t - 1] - mu)
+    ll <- ll - 0.5 * log(2 * pi * sigma^2) - 0.5 * r^2 / sigma^2
+  }
+  ll - 0.5 * (p[2]^2 / 4 + mu^2 / 100)   # N(0, 2^2) and N(0, 10^2) priors
+}
+```
+
+The C++ version has the same body. Include `Rtwalk.h`, which is installed
+with the package, write a function with signature
+`double f(const double *x, int n)`, and return `Rtwalk::target_xptr()` of it
+to R. The data are captured by a lambda; the line
+`// [[Rcpp::depends(Rtwalk)]]` tells `Rcpp::sourceCpp()` where to find the
+header.
+
+
+``` r
+Rcpp::sourceCpp(code = '
+// [[Rcpp::depends(Rtwalk)]]
+#include <Rtwalk.h>
+#include <vector>
+#include <cmath>
+
+// [[Rcpp::export]]
+SEXP ar1_target(Rcpp::NumericVector y) {
+  std::vector<double> yv(y.begin(), y.end());
+  return Rtwalk::target_xptr([yv](const double *p, int) {
+    double phi = p[0], sigma = std::exp(p[1]), mu = p[2];
+    if (std::fabs(phi) >= 1.0) return R_NegInf;
+    double v = sigma * sigma;
+    double ll = -0.5 * std::log(2 * M_PI * v / (1 - phi * phi)) -
+      0.5 * (1 - phi * phi) * (yv[0] - mu) * (yv[0] - mu) / v;
+    for (std::size_t t = 1; t < yv.size(); ++t) {
+      double r = yv[t] - mu - phi * (yv[t - 1] - mu);
+      ll += -0.5 * std::log(2 * M_PI * v) - 0.5 * r * r / v;
+    }
+    return ll - 0.5 * (p[1] * p[1] / 4 + mu * mu / 100);
+  });
+}
+')
+
+log_post_cpp <- twalk_native(ar1_target(y))
+log_post_cpp
+#> <native C++ target for Rtwalk>
+```
+
+`twalk_native()` wraps the pointer in an ordinary function, so you can test it
+against the R version before sampling.
+
+
+``` r
+p <- c(0.5, 0, 1)
+c(R = log_post_r(p), C = log_post_cpp(p))
+#>         R         C 
+#> -708.6386 -708.6386
+```
+
+## Sampling
+
+Everything that takes a log posterior accepts the native target: `twalk()`,
+`twalk_continue()`, `twalk_until()`, `twalk_init()` and `twalk_step()`. With
+the same seed the two chains coincide, up to floating-point rounding.
+
+
+``` r
+x0 <- c(0.3, 0, 1); xp0 <- c(0.6, 0.5, 2)
+n_iter <- 20000
+
+set.seed(1)
+t_r <- system.time(
+  fit_r <- twalk(log_post_r, n_iter, x0, xp0, show_progress = FALSE)
+)[["elapsed"]]
+set.seed(1)
+t_cpp <- system.time(
+  fit_cpp <- twalk(log_post_cpp, n_iter, x0, xp0, show_progress = FALSE)
+)[["elapsed"]]
+
+data.frame(
+  target = c("R function", "C++ (twalk_native)"),
+  seconds = round(c(t_r, t_cpp), 2),
+  microseconds_per_iteration = round(1e6 * c(t_r, t_cpp) / n_iter, 1)
+)
+#>               target seconds microseconds_per_iteration
+#> 1         R function    4.75                      237.5
+#> 2 C++ (twalk_native)    0.20                       10.0
+max(abs(fit_r$samples - fit_cpp$samples))
+#> [1] 0
+```
+
+The summary is the same as always:
+
+
+``` r
+summary(twalk_until(fit_cpp, log_post_cpp, ess = 400, rhat = 1.01,
+                    max_iter = 2e6, show_progress = FALSE))
+#> 
+#> SAMPLER PERFORMANCE
+#> Acceptance rate: 31.59%
+#> Actual move rate: 31.59%
+#> Accepted no-move rate: 0.00%
+#> 
+#> Performance by kernel:
+#>    kernel proposed accepted moved acceptance_rate move_rate
+#>  traverse    19561     3203  3203          16.37%    16.37%
+#>      walk    19771     9322  9322          47.15%    47.15%
+#>      blow      335       26    26           7.76%     7.76%
+#>       hop      333       85    85          25.53%    25.53%
+#> 
+#> CONVERGENCE DIAGNOSTICS (1 chain, 32000 draws after discarding 20% burn-in)
+#>  Parameter   Mean     SD   Q2.5 Median  Q97.5 ESS ESS_bulk ESS_tail   MCSE
+#>     theta1 0.6988 0.0409 0.6161 0.6979 0.7771 518      505      787 0.0018
+#>     theta2 0.4273 0.0413 0.3481 0.4260 0.5119 493      492      828 0.0019
+#>     theta3 2.2179 0.3022 1.6031 2.2204 2.8069 479      471      816 0.0138
+#>    IAT IAT_n  Rhat
+#>  61.78 20.59 1.005
+#>  64.91 21.64 1.006
+#>  66.82 22.27 1.000
+#> 
+#> Efficiency (least efficient parameter, theta3): 11.8 effective draws per 1000 evaluations, 1148.8 per second.
+#> See twalk_efficiency() for every parameter.
+```
+
+## What to keep in mind
+
+* **The gain depends on the target.** It is large when the R version has a loop
+  or many small operations, as here. It is small when the R version is a few
+  vectorised calls on large arrays (for instance a regression with hundreds of
+  observations, where the time is spent in the arithmetic itself, which BLAS
+  does as well as C++).
+* **Chains run one after the other.** The pointer lives in the current R
+  session and cannot be sent to worker processes, so `n_cores` is ignored for
+  native targets (with a message). Since the target is fast, a few
+  sequential chains are usually still quicker than parallel chains of an R
+  function. For reproducible results nothing changes: chain $i$ gets the same
+  random-number stream whatever the number of cores.
+* **No extra arguments.** Put the data inside the C++ object, as above.
+* **Errors.** Return `-Inf` outside the support. An exception derived from
+  `std::exception` is reported as an error in the evaluation, which the sampler
+  treats as a proposal outside the support (see `?twalk`). Do not call R from
+  inside the target.
+* **State and data.** A target can also be a class derived from
+  `Rtwalk::Target`, with `double operator()(const double *x, int n)`, when it
+  needs more than a lambda.
+* **Your own package.** Add `Rtwalk` to `LinkingTo` and `Rcpp` to `Imports`,
+  `#include <Rtwalk.h>` in your sources, and export a function that returns the
+  pointer; users then call `twalk(twalk_native(your_target_ptr()), ...)`.

@@ -1,0 +1,242 @@
+---
+title: "Rtwalk and the MCMC ecosystem"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Rtwalk and the MCMC ecosystem}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+
+> This vignette is precomputed, because it uses packages that Rtwalk only
+> suggests (`posterior`, `coda`, `bayesplot`, `bridgesampling`, `rstan`). The
+> full source is in `vignettes/ecosystem.Rmd.orig`. None of those packages is
+> needed to use Rtwalk.
+
+A sampler is rarely used alone: the draws are summarised, plotted, compared
+across models. Rtwalk returns plain matrices and converts to the standard
+containers, so the tools of the Stan and `coda` communities apply directly.
+
+
+``` r
+library(Rtwalk)
+
+set.seed(2026)
+y <- rnorm(60, mean = 1.5, sd = 2)
+
+# Normal model with unknown mean and log standard deviation.
+log_posterior <- function(theta, y) {
+  mu <- theta[["mu"]]
+  log_sigma <- theta[["log_sigma"]]
+  sum(dnorm(y, mu, exp(log_sigma), log = TRUE)) +
+    dnorm(mu, 0, 10, log = TRUE) + dnorm(log_sigma, 0, 3, log = TRUE)
+}
+
+init <- twalk_init(log_posterior, center = c(mu = 0, log_sigma = 0),
+                   scale = 1, n_chains = 4, y = y)
+fit <- twalk(log_posterior, n_iter = 10000, x0 = init$x0, xp0 = init$xp0,
+             n_chains = 4, n_cores = 1, show_progress = FALSE, y = y)
+```
+
+## The three layouts of the draws
+
+| Function | Result | Used by |
+|---|---|---|
+| `as.matrix(fit)` | draws x parameters, chains stacked | `bridgesampling`, base R |
+| `as.array(fit)` | iterations x chains x parameters | `bayesplot`, `rstan` |
+| `coda::as.mcmc.list(fit)` | one `mcmc` object per chain | `coda` |
+| `posterior::as_draws_array(fit)` | `draws_array` | `posterior` and its converters |
+
+All of them discard the first `burnin_frac` of each chain (default 0 for the
+draws, so that nothing is thrown away without being asked; the summaries of
+`coef()`, `vcov()`, `confint()` and `summary()` use 0.2).
+
+## posterior
+
+
+``` r
+suppressPackageStartupMessages(library(posterior))
+draws <- as_draws_array(fit, burnin_frac = 0.2)
+summarise_draws(draws)
+#> # A tibble: 3 × 10
+#>   variable      mean   median     sd    mad       q5      q95  rhat ess_bulk
+#>   <chr>        <dbl>    <dbl>  <dbl>  <dbl>    <dbl>    <dbl> <dbl>    <dbl>
+#> 1 mu           1.27     1.27  0.241  0.230     0.858    1.66   1.01     767.
+#> 2 log_sigma    0.641    0.638 0.0926 0.0914    0.494    0.801  1.01    1038.
+#> 3 lp__      -129.    -129.    1.00   0.723  -131.    -128.     1.01     859.
+#> # ℹ 1 more variable: ess_tail <dbl>
+```
+
+The variable `lp__` is the log posterior at the stored points. The R-hat and the effective sample sizes of `posterior` follow Vehtari et al.
+(2021), as the ones of `summary(fit)` do, so the two agree.
+
+
+``` r
+as.data.frame(summary(fit))[, c("Parameter", "Rhat", "ESS_bulk", "ESS_tail")]
+#>   Parameter  Rhat ESS_bulk ESS_tail
+#> 1        mu 1.009      767     1038
+#> 2 log_sigma 1.007     1038     1321
+```
+
+## bayesplot
+
+`bayesplot` takes the iterations x chains x parameters array:
+
+
+``` r
+suppressPackageStartupMessages(library(bayesplot))
+arr <- as.array(fit, burnin_frac = 0.2)
+mcmc_trace(arr)
+```
+
+<div class="figure">
+<img src="figures/ecosystem-bayesplot-trace-1.png" alt="plot of chunk bayesplot-trace" width="100%" />
+<p class="caption">plot of chunk bayesplot-trace</p>
+</div>
+
+
+``` r
+mcmc_pairs(arr, off_diag_args = list(size = 0.5, alpha = 0.2))
+```
+
+<div class="figure">
+<img src="figures/ecosystem-bayesplot-pairs-1.png" alt="plot of chunk bayesplot-pairs" width="100%" />
+<p class="caption">plot of chunk bayesplot-pairs</p>
+</div>
+
+
+``` r
+mcmc_dens_overlay(arr)
+```
+
+<div class="figure">
+<img src="figures/ecosystem-bayesplot-dens-1.png" alt="plot of chunk bayesplot-dens" width="100%" />
+<p class="caption">plot of chunk bayesplot-dens</p>
+</div>
+
+## coda
+
+
+``` r
+suppressPackageStartupMessages(library(coda))
+mcmc_list <- as.mcmc.list(fit, burnin_frac = 0.2)
+effectiveSize(mcmc_list)
+#>        mu log_sigma 
+#>  893.4406 1043.8019
+gelman.diag(mcmc_list)
+#> Potential scale reduction factors:
+#> 
+#>           Point est. Upper C.I.
+#> mu              1.01       1.04
+#> log_sigma       1.01       1.01
+#> 
+#> Multivariate psrf
+#> 
+#> 1.02
+```
+
+## Stan's diagnostics
+
+`rstan::monitor()` takes the same array and reports the diagnostics of Stan,
+which makes the t-walk and a Stan model directly comparable. It treats the
+first half of the iterations as warm-up unless told otherwise; the burn-in was
+already removed above, so we set `warmup = 0`:
+
+
+``` r
+rstan::monitor(arr, warmup = 0, print = TRUE, digits_summary = 3)
+#> Inference for the input samples (4 chains: each with iter = 8000; warmup = 0):
+#> 
+#>             Q5  Q50  Q95 Mean   SD  Rhat Bulk_ESS Tail_ESS
+#> mu        0.86 1.27 1.66 1.27 0.24  1.01      767     1038
+#> log_sigma 0.49 0.64 0.80 0.64 0.09  1.01     1038     1318
+#> 
+#> For each parameter, Bulk_ESS and Tail_ESS are crude measures of 
+#> effective sample size for bulk and tail quantities respectively (an ESS > 100 
+#> per chain is considered good), and Rhat is the potential scale reduction 
+#> factor on rank normalized split chains (at convergence, Rhat <= 1.05).
+```
+
+## Comparing models with bridge sampling
+
+Marginal likelihoods, and hence Bayes factors, need the normalising constant
+of the posterior, which MCMC does not give directly. `bridgesampling`
+estimates it from posterior draws and the unnormalised log posterior, both of
+which Rtwalk provides. To check the result we use a model for which the
+marginal likelihood is known in closed form: the mean $\mu$ of a normal
+sample with known variance 1, and two priors, $N(0, 1)$ and $N(0, 10^2)$.
+
+
+``` r
+suppressPackageStartupMessages(library(bridgesampling))
+
+set.seed(11)
+z <- rnorm(15, mean = 0.4, sd = 1)
+
+# Exact log marginal likelihood: z ~ N(0, I + tau^2 11')
+exact_logml <- function(z, tau) {
+  n <- length(z)
+  -n / 2 * log(2 * pi) - 0.5 * log(1 + n * tau^2) -
+    0.5 * (sum(z^2) - tau^2 * sum(z)^2 / (1 + n * tau^2))
+}
+
+# The unnormalised log posterior must include every constant of the density.
+lp_prior <- function(tau) {
+  function(theta, z) {
+    sum(dnorm(z, theta[["mu"]], 1, log = TRUE)) +
+      dnorm(theta[["mu"]], 0, tau, log = TRUE)
+  }
+}
+
+fit_prior <- function(tau, seed) {
+  lp <- lp_prior(tau)
+  set.seed(seed)
+  fit <- twalk(lp, n_iter = 20000, x0 = c(mu = -1), xp0 = c(mu = 1),
+               n_chains = 1, show_progress = FALSE, z = z)
+  draws <- as.matrix(fit, burnin_frac = 0.2)
+  bridge_sampler(draws, log_posterior = function(pars, data) lp(pars, data$z),
+                 data = list(z = z), lb = c(mu = -Inf), ub = c(mu = Inf),
+                 silent = TRUE)
+}
+
+b1 <- fit_prior(tau = 1, seed = 1)
+b10 <- fit_prior(tau = 10, seed = 2)
+```
+
+
+``` r
+data.frame(
+  prior = c("N(0, 1)", "N(0, 10^2)"),
+  bridge = c(logml(b1), logml(b10)),
+  exact = c(exact_logml(z, 1), exact_logml(z, 10))
+)
+#>        prior    bridge     exact
+#> 1    N(0, 1) -21.03796 -21.03771
+#> 2 N(0, 10^2) -23.30821 -23.30800
+```
+
+The Bayes factor of the tight prior against the wide one:
+
+
+``` r
+c(bridge = bf(b1, b10)$bf, exact = exp(exact_logml(z, 1) - exact_logml(z, 10)))
+#>   bridge    exact 
+#> 9.681826 9.682144
+```
+
+The wide prior is penalised for spreading its mass over values the data do not
+support (the Occam factor), and the bridge estimate reproduces the exact value.
+The t-walk needs no gradient, so the same code works for models in which the
+posterior is only available as a function.
+
+## References
+
+Gronau, Q. F., Singmann, H. and Wagenmakers, E.-J. (2020). bridgesampling: An
+R package for estimating normalizing constants. *Journal of Statistical
+Software*, 92(10), 1--29. <doi:10.18637/jss.v092.i10>
+
+Vehtari, A., Gelman, A., Simpson, D., Carpenter, B. and Bürkner, P.-C. (2021).
+Rank-normalization, folding, and localization: an improved R-hat for assessing
+convergence of MCMC. *Bayesian Analysis*, 16(2), 667--718.
+<doi:10.1214/20-BA1221>

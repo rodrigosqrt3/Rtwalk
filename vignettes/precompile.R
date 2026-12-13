@@ -14,8 +14,11 @@ pkgload::load_all(".")
 old_wd <- setwd("vignettes")
 on.exit(setwd(old_wd))
 
+# Note: "native_targets" compiles C++ and reports timings. Knit it against an
+# installed, optimised build (R CMD INSTALL with -O2, no `-O0` in your
+# ~/.R/Makevars), not against load_all(): library(Rtwalk) from that library.
 for (name in c("reproducing_christen_fox", "sampler_comparison",
-               "penalised_twalk")) {
+               "penalised_twalk", "native_targets", "ecosystem")) {
   source_file <- paste0(name, ".Rmd.orig")
   if (file.exists(source_file)) {
     knitr::knit(source_file, paste0(name, ".Rmd"))

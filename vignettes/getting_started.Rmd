@@ -1,0 +1,166 @@
+---
+title: "Getting started with Rtwalk"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with Rtwalk}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4,
+  out.width = "100%"
+)
+```
+
+Rtwalk samples from a continuous distribution given only the logarithm of its
+density, up to an additive constant. The t-walk (Christen & Fox, 2010) needs
+no tuning, so the work is in writing the log density and checking the chains.
+This vignette walks through a complete analysis; the other vignettes go deeper
+into [the validation of the algorithm](validation_study.html), [the penalised
+move for multimodal targets](penalised_twalk.html) and [compiled
+targets](native_targets.html).
+
+```{r setup}
+library(Rtwalk)
+```
+
+## A model: logistic regression
+
+We simulate a binary outcome with three coefficients and use independent
+$N(0, 5^2)$ priors. The log posterior takes the parameter vector as its first
+argument; anything else it needs is passed through `...`.
+
+```{r model}
+set.seed(2026)
+n_obs <- 200
+X <- cbind(intercept = 1, x1 = rnorm(n_obs), x2 = rnorm(n_obs))
+beta_true <- c(-0.5, 1, -0.7)
+y <- rbinom(n_obs, 1, plogis(X %*% beta_true))
+
+log_posterior <- function(beta, X, y) {
+  eta <- drop(X %*% beta)
+  sum(y * eta - log1p(exp(eta))) - 0.5 * sum(beta^2) / 25
+}
+```
+
+Return `-Inf` for parameter values outside the support of the target (for
+instance a negative scale parameter). If the function raises an error at a
+proposal, that proposal is rejected and the number of such errors is reported.
+
+## Starting points
+
+The t-walk keeps *two* points per chain. `twalk_init()` draws valid, dispersed
+pairs around a rough guess of where the target is; the dispersion is what
+lets R-hat detect chains that have not converged.
+
+```{r init}
+init <- twalk_init(log_posterior, center = c(intercept = 0, x1 = 0, x2 = 0),
+                   scale = 2, n_chains = 4, X = X, y = y)
+init$x0
+```
+
+## Running the chains
+
+```{r run}
+fit <- twalk(log_posterior, n_iter = 5000,
+             x0 = init$x0, xp0 = init$xp0,
+             n_chains = 4, n_cores = 1, show_progress = FALSE,
+             X = X, y = y)
+fit
+```
+
+With `n_chains > 1` the chains run in parallel by default (`n_cores`); a
+chain always uses the same random-number stream, so the results do not depend
+on the number of cores. Set `show_progress = FALSE` in scripts.
+
+## Looking at the result
+
+```{r summary}
+summary(fit)
+```
+
+The table reports the posterior mean, standard deviation and quantiles, the
+rank-normalised R-hat, bulk and tail effective sample sizes, the Monte Carlo
+standard error, and the integrated autocorrelation time, also divided by the
+dimension (`IAT_n`), which is the natural way to compare costs across
+problems. The first 20% of each chain is discarded as burn-in; change it with
+`burnin_frac`.
+
+```{r plot}
+plot(fit)
+```
+
+The usual accessors work too:
+
+```{r accessors}
+coef(fit)
+confint(fit)
+as.matrix(fit, burnin_frac = 0.2)[c(1, 1000, 5000), ]
+```
+
+## How long should the run be?
+
+Instead of guessing `n_iter`, `twalk_until()` extends the run, in blocks of
+doubling length, until the effective sample sizes and R-hat reach the values
+you ask for or an iteration budget is used up. It continues the same chains,
+so the result is identical to one long run.
+
+```{r until}
+fit <- twalk_until(fit, log_posterior, X = X, y = y,
+                   ess = 1000, rhat = 1.01, max_iter = 1e5,
+                   n_cores = 1, show_progress = FALSE)
+fit$stopping[c("converged", "min_ess_bulk", "max_rhat")]
+```
+
+`twalk_continue()` adds a fixed number of iterations instead. To compare
+settings or samplers, count *effective draws per evaluation* rather than raw
+speed:
+
+```{r efficiency}
+twalk_efficiency(fit)
+```
+
+## Working with other packages
+
+Results convert to the standard MCMC containers. With the suggested
+packages installed:
+
+```{r ecosystem, eval = requireNamespace("posterior", quietly = TRUE) && requireNamespace("coda", quietly = TRUE)}
+draws <- posterior::as_draws_array(fit, burnin_frac = 0.2)
+posterior::summarise_draws(draws, "mean", "rhat", "ess_bulk")
+coda::effectiveSize(coda::as.mcmc.list(fit, burnin_frac = 0.2))
+```
+
+`as.array(fit)` gives the iterations x chains x parameters layout that
+`bayesplot` expects.
+
+## Things worth knowing
+
+* **Check, then trust.** R-hat close to 1 and an effective sample size in the
+  hundreds are the minimum; look at `plot(fit)`. A multimodal target can fool
+  every diagnostic if no chain visits a mode; start chains in different
+  places and see the vignette on the penalised t-walk.
+* **Names.** Names in `center` (or in the columns of `x0`) become the names of
+  the parameters in every output.
+* **Hybrid samplers.** `twalk_step()` performs one transition, so the t-walk
+  can be one block of a Gibbs sampler.
+* **A slow log posterior.** If the log posterior is the bottleneck, write it in
+  C++ and use `twalk_native()`; see the vignette on compiled targets.
+* **Thinning.** `thin` stores one draw in every `thin` iterations; it saves
+  memory, not information, so use it only for very long runs.
+
+## References
+
+Christen, J. A. and Fox, C. (2010). A general purpose sampling algorithm for
+continuous distributions (the t-walk). *Bayesian Analysis*, 5(2), 263--282.
+<doi:10.1214/10-BA603>
+
+Vehtari, A., Gelman, A., Simpson, D., Carpenter, B. and Bürkner, P.-C. (2021).
+Rank-normalization, folding, and localization: an improved R-hat for assessing
+convergence of MCMC. *Bayesian Analysis*, 16(2), 667--718.
+<doi:10.1214/20-BA1221>

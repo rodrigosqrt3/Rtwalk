@@ -1,3 +1,74 @@
+# Rtwalk 2.4.0
+
+This release adds tools to run, extend and compare chains, targets written in
+C++, and the standard accessors of MCMC fits. The chains of existing code are
+unchanged: the same seed gives the same draws as in 2.3.0.
+
+## New features
+
+* New `twalk_until()` extends a run, in blocks, until the effective sample
+  sizes and R-hat reach the requested values or an iteration budget is used
+  up. It is built on `twalk_continue()`, so the result is the same as a single
+  long run.
+* New `twalk_efficiency()` reports the effective draws per 1000 evaluations
+  of the log posterior and per second, the fair measure to compare samplers
+  or settings. `summary()` now also prints the figures of the least efficient
+  parameter. For this, `twalk()` results gain an `elapsed` element with the
+  running time.
+* New `twalk_init()` generates valid, dispersed starting points (two per
+  chain) around a rough guess of the location of the target, to be passed to
+  `twalk()`.
+* `calculate_diagnostics()` accepts a `twalk` result directly.
+* New `twalk_native()` accepts a log density written in C++ as the target, so
+  the sampler no longer calls back into R at each iteration. Include the
+  installed header `Rtwalk.h`, return `Rtwalk::target_xptr(&f)` from a
+  function with signature `double f(const double *x, int n)` (or a lambda
+  that captures the data), and pass the result of `twalk_native()` wherever a
+  log posterior is expected (`twalk()`, `twalk_continue()`, `twalk_until()`,
+  `twalk_init()`, `twalk_step()`). Chains are the same as for the equivalent R
+  function. For a log posterior with a loop over the data (an AR(1) series of
+  300 points) the sampler runs about 20 times faster; see the new vignette
+  "Compiled targets: a faster log posterior". The pointer lives in the
+  session, so chains of a native target run one after the other.
+
+* `twalk` results gain the usual accessors of MCMC fits: `as.matrix()`,
+  `as.data.frame()` and `as.array()` (iterations x chains x parameters, the
+  layout used by `bayesplot`) for the draws, and `coef()`, `vcov()` and
+  `confint()` for the posterior mean, covariance and equal-tailed credible
+  intervals.
+
+* `twalk()`, `twalk_continue()` and `twalk_until()` accept a `cluster`
+  (from `parallel::makeCluster()`) to run the chains on, so that a session
+  that calls the sampler repeatedly starts the worker processes only once.
+  `twalk_until()` now starts its workers once for the whole run instead of
+  once per block. The chains are unchanged.
+
+## Dependencies
+
+* `coda` moved from Imports to Suggests: it is only needed for
+  `coda::as.mcmc()` and `coda::as.mcmc.list()`, whose methods are now
+  registered when `coda` is loaded. Rtwalk now imports no non-base package
+  except Rcpp.
+
+## Documentation
+
+* New vignettes "Getting started with Rtwalk", "A target with a restricted
+  support: peaks over threshold" (a Bayesian generalised Pareto fit with
+  return levels), "Rtwalk and the MCMC ecosystem" (`posterior`, `bayesplot`,
+  `coda`, `rstan` and Bayes factors with `bridgesampling`) and "Compiled
+  targets: a faster log posterior".
+
+## Performance
+
+* The compiled engine no longer allocates memory at every iteration. For a
+  cheap target it is about three times faster (1.2 instead of 3.5
+  microseconds per iteration in 20 dimensions); the chains are unchanged.
+
+## Citation
+
+* New `inst/CITATION`, so that `citation("Rtwalk")` gives the package and the
+  t-walk article of Christen & Fox (2010), and a `CITATION.cff` file.
+
 # Rtwalk 2.3.0
 
 ## Penalised t-walk
@@ -172,7 +243,7 @@ different order, chains differ from those of version 2.1.0 for the same seed.
 
 * Added S3 methods for `print()` and `summary()` for t-walk output objects.
 * Improved diagnostics reporting and user-facing summaries.
-* Minor internal refactoring with no changes to core algorithm behavior.
+* Minor internal refactoring with no changes to core algorithm behaviour.
 
 # Rtwalk 2.0.0
 
