@@ -17,3 +17,4 @@ tests/testthat/testthat-problems.rds
 
 # Build artefacts
 vignettes/*.html
+tests/testthat/_problems/
