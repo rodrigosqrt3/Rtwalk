@@ -6,7 +6,6 @@
 ^vignettes/.*\.Rmd\.orig$
 ^vignettes/precompile\.R$
 ^vignettes/cache$
-^\.claude$
 ^document\.pdf$
 ^\.RData$
 ^\.Rhistory$
